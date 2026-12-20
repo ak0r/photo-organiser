@@ -56,7 +56,21 @@ DEFAULTS: dict = {
         "near_duplicate_distance": 4,   # dHash bits (0-64); lower = stricter
         "burst_gap_seconds": 1.5,
         "burst_min": 3,
-        "blur_threshold": 40.0,         # variance of Laplacian on a 512 px greyscale copy
+        "blur_threshold": 25.0,         # tile sharpness (best two tiles, 1024 px greyscale)
+        "soft_ratio": 0.5,              # softer than this share of the day's median = "soft"
+        "maybe_ratio": 0.85,            # within a group, this close to the pick = Maybe, else Set aside
+    },
+    "review": {
+        "thumb_size": 360,
+        # Immich ratings written by `review apply --ratings` (1-5, or -1 for rejected).
+        "ratings": {"keep": 4, "maybe": 3, "set_aside": 1},
+        "tag_prefix": "cull",
+    },
+    "immich": {
+        "url": "http://localhost:2283",
+        "web_url": "",                  # what your browser uses, if different (e.g. the ts.net address)
+        "api_key_env": "IMMICH_API_KEY",
+        "path_map": {},                 # local folder -> path inside Immich
     },
 }
 

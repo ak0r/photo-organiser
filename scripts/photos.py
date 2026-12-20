@@ -11,7 +11,7 @@
 """photo-organiser command line. Claude runs this; you can too.
 
   uv run scripts/photos.py config
-  uv run scripts/photos.py scan    <folder> --backend folder
+  uv run scripts/photos.py scan    <folder> --backend folder|immich    # immich: read-only
   uv run scripts/photos.py events  <folder>                       # detect and list
   uv run scripts/photos.py events  <folder> confirm <id> [--name 2026-04-japan]
   uv run scripts/photos.py events  <folder> ignore <id>
@@ -22,9 +22,15 @@
   uv run scripts/photos.py show    <folder>                       # the current plan
   uv run scripts/photos.py apply   <folder> --yes
   uv run scripts/photos.py undo    <folder> --yes
+  uv run scripts/photos.py review  <folder> build                     # Keep/Maybe/Set aside page
+  uv run scripts/photos.py review  <folder> list | sheets [--only keep] | mark --as maybe --nums 3,17
+  uv run scripts/photos.py review  <folder> import <exported.json>
+  uv run scripts/photos.py review  <folder> apply --ratings --tags --yes      # Immich
+  uv run scripts/photos.py review  <folder> apply --xmp|--move --yes          # folder
 
 Add --json to any command for machine-readable output.
-Nothing in the photo folder changes until `apply --yes`; nothing is ever deleted.
+Nothing in the photo folder changes until `apply --yes` or `review apply --yes`;
+nothing is ever deleted. In an Immich library, files are never moved at all.
 """
 from __future__ import annotations
 
@@ -45,7 +51,9 @@ from organiser import events as ev  # noqa: E402
 from organiser import geo  # noqa: E402
 from organiser import metadata as md  # noqa: E402
 from organiser import plan as planner  # noqa: E402
+from organiser import review as rv  # noqa: E402
 from organiser.backends import immich  # noqa: E402
+from organiser.immich_api import ImmichError  # noqa: E402
 
 
 def out(args, data, text: str):
@@ -63,7 +71,7 @@ def need_catalog(root: Path) -> dict:
 
 
 def progress(n, total):
-    print(f"  ... {n}/{total}", file=sys.stderr)
+    print(f"  ... {n}" + (f"/{total}" if total else ""), file=sys.stderr)
 
 
 # ---------------------------------------------------------------- commands
@@ -93,13 +101,16 @@ def cmd_scan(args, cfg):
     root = Path(args.folder).expanduser().resolve()
     if not root.is_dir():
         sys.exit(f"Not a folder: {root}")
-    if args.backend == "immich":
-        immich.require()
     marker = cat.immich_marker(root)
-    if marker and not args.not_immich:
+    if args.backend == "folder" and marker and not args.not_immich:
         sys.exit(f"{marker} says this folder is managed by Immich. The folder backend would move files "
-                 f"behind Immich's back. Use the Immich backend instead.")
+                 f"behind Immich's back. Scan it with --backend immich (read-only) instead.")
+    if args.backend == "immich":
+        immich.immich_prefix(root, cfg)      # fail early on a missing path map
     c = cat.scan(root, cfg, progress=progress)
+    if args.backend == "immich":
+        info = immich.attach(c, cfg, progress=progress)
+        cat.save(root, c)
     s = cat.summary(c)
     ds = s["date_sources"]
     text = [f"{root}",
@@ -110,7 +121,11 @@ def cmd_scan(args, cfg):
             f"  metadata read with {s['reader']}"]
     if s["loose_files"]:
         text.append(f"  {s['loose_files']} other files that belong to no photo (left alone)")
-    out(args, {"root": str(root), **s}, "\n".join(text))
+    if args.backend == "immich":
+        text.append(f"  Immich {info['version']}: {info['matched']} matched to assets under {info['prefix']}; "
+                    f"{info['only_on_disk']} only on disk, {info['only_in_immich']} only in Immich. Read-only: nothing will be moved.")
+        s["immich"] = info
+    out(args, {"root": str(root), "backend": args.backend, **s}, "\n".join(text))
 
 
 def _event_line(e):
@@ -155,14 +170,20 @@ def cmd_clean(args, cfg):
     c = need_catalog(root)
     report = cleaner.analyse(c, cfg, progress=progress)
     k = report["counts"]
-    text = [f"exact duplicates: {k['exact_groups']} groups, {k['exact_extra_files']} extra copies",
-            f"near duplicates:  {k['near_groups']} groups, {k['near_extra_files']} extra",
+    text = [f"analysed:         {k['analysed']} of {k['photos']} photos (videos are not analysed)",
+            f"exact duplicates: {k['exact_groups']} groups, {k['exact_extra_files']} extra copies",
+            f"similar shots:    {k['near_groups']} groups, {k['near_extra_files']} extra",
             f"bursts:           {k['bursts']} bursts, {k['burst_shots']} shots",
-            f"blurry:           {k['blurry']} below sharpness {cfg['clean']['blur_threshold']}"]
+            f"blurry:           {k['blurry']} (tile sharpness below {cfg['clean']['blur_threshold']})",
+            f"exposure:         {k['exposure']} mostly black or blown out",
+            f"screenshots:      {k['screenshots']}"]
     if k["unreadable"]:
-        text.append(f"not analysed:     {k['unreadable']} photos Pillow can't open (RAW, or HEIC without pillow-heif)")
+        text.append(f"not analysed:     {k['unreadable']} photos that can't be opened (RAW, or HEIC without pillow-heif)")
+    text.append("Next: `review build` makes a Keep / Maybe / Set aside page from this.")
     data = {"counts": k}
     if args.plan:
+        if c.get("backend") == "immich":
+            immich.refuse_moves()
         include = {x.strip() for x in args.plan.split(",") if x.strip()}
         bad = include - {"exact", "near", "bursts", "blurry"}
         if bad:
@@ -178,6 +199,8 @@ def cmd_clean(args, cfg):
 def cmd_plan(args, cfg):
     root = Path(args.folder).expanduser().resolve()
     c = need_catalog(root)
+    if c.get("backend") == "immich":
+        immich.refuse_moves()
     events = ev.load_saved(root)
     target = Path(args.target).expanduser() if args.target else None
     p = planner.build_sort(c, events, cfg, target, include_undated=args.include_undated, copy=args.copy)
@@ -236,6 +259,47 @@ def cmd_undo(args, cfg):
     out(args, r, "\n".join([f"put back {r['done']} files"] + [f"  ! {x}" for x in r["problems"][:20]]))
 
 
+def cmd_review(args, cfg):
+    root = Path(args.folder).expanduser().resolve()
+    a = args.action
+    if a == "build":
+        c = need_catalog(root)
+        report = cleaner.load_report(root) or cleaner.analyse(c, cfg, progress=progress)
+        d, run = rv.build(c, report, cfg, progress=progress)
+        k = run["counts"]
+        return out(args, {"run": run["id"], "page": str(d / "index.html"), "counts": k},
+                   f"run {run['id']}: Keep {k['keep']}, Maybe {k['maybe']}, Set aside {k['set_aside']}"
+                   + (f"; {run['videos_skipped']} videos not reviewed" if run["videos_skipped"] else "")
+                   + f"\npage: {d / 'index.html'}")
+    if a == "list":
+        runs = rv.list_runs(root)
+        return out(args, runs, "\n".join(f"  {r['id']}  Keep {r['counts']['keep']}, Maybe {r['counts']['maybe']}, "
+                                         f"Set aside {r['counts']['set_aside']}"
+                                         + ("  (applied)" if r["applied"] else "") + f"\n    {r['path']}" for r in runs)
+                   or "no runs yet")
+    if a == "sheets":
+        files = rv.sheets(root, args.run, args.only)
+        return out(args, files, f"{len(files)} contact sheets\n" + "\n".join(f"  {f}" for f in files))
+    if a == "mark":
+        if not (args.as_ and args.nums):
+            sys.exit("mark needs --as keep|maybe|set_aside and --nums 3,17,40")
+        r = rv.mark(root, args.run, [int(x) for x in args.nums.split(",") if x.strip()], args.as_, args.reason)
+        return out(args, r, f"changed {r['changed']}; now Keep {r['counts']['keep']}, Maybe {r['counts']['maybe']}, "
+                            f"Set aside {r['counts']['set_aside']}")
+    if a == "import":
+        if not args.file:
+            sys.exit("import needs the exported JSON file")
+        r = rv.import_decisions(root, args.run, Path(args.file).expanduser())
+        return out(args, r, f"imported: {r['changed']} decisions changed; now Keep {r['counts']['keep']}, "
+                            f"Maybe {r['counts']['maybe']}, Set aside {r['counts']['set_aside']}")
+    if a == "apply":
+        if not args.yes:
+            sys.exit("Add --yes to write the decisions (Immich ratings/tags, or .xmp / a move plan in a folder).")
+        mode = "xmp" if args.xmp else ("move" if args.move else None)
+        r = rv.apply(root, args.run, cfg, args.ratings, args.tags, mode)
+        return out(args, r, json.dumps({k: v for k, v in r.items()}, indent=1))
+
+
 def main(argv=None):
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--config", default=argparse.SUPPRESS)
@@ -278,6 +342,21 @@ def main(argv=None):
     p.add_argument("folder")
     p.add_argument("--limit", type=int, default=20)
 
+    p = sub.add_parser("review")
+    p.add_argument("folder")
+    p.add_argument("action", choices=["build", "list", "sheets", "mark", "import", "apply"])
+    p.add_argument("file", nargs="?")
+    p.add_argument("--run")
+    p.add_argument("--only", choices=["keep", "maybe", "set_aside"])
+    p.add_argument("--as", dest="as_", choices=["keep", "maybe", "set_aside"])
+    p.add_argument("--nums")
+    p.add_argument("--reason")
+    p.add_argument("--ratings", action="store_true")
+    p.add_argument("--tags", action="store_true")
+    p.add_argument("--xmp", action="store_true")
+    p.add_argument("--move", action="store_true")
+    p.add_argument("--yes", action="store_true")
+
     for name in ("apply", "undo"):
         p = sub.add_parser(name)
         p.add_argument("folder")
@@ -294,7 +373,7 @@ def main(argv=None):
         ap.error("events add needs --name, --from and --to")
     try:
         globals()[f"cmd_{args.cmd}"](args, cfg)
-    except (KeyError, ValueError, immich.NotReady) as e:
+    except (KeyError, ValueError, immich.NotReady, ImmichError) as e:
         sys.exit(str(e).strip("'\""))
 
 

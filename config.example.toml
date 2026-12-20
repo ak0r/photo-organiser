@@ -38,4 +38,23 @@ min_items = 10
 near_duplicate_distance = 4
 burst_gap_seconds = 1.5
 burst_min = 3
-blur_threshold = 40.0
+blur_threshold = 25.0     # tile sharpness: the sharpest regions count, so bokeh passes
+soft_ratio = 0.5          # below half the day's median sharpness = "soft" (Maybe)
+maybe_ratio = 0.85        # in a group, this close to the best shot = Maybe, else Set aside
+
+[review]
+thumb_size = 360
+ratings = { keep = 4, maybe = 3, set_aside = 1 }   # Immich stars (-1 = rejected)
+tag_prefix = "cull"                                 # cull/keep, cull/maybe, cull/set-aside
+
+# Only for folders inside an Immich library. The API key comes from the
+# environment variable named here; it is never written to files or pages.
+[immich]
+url = "http://localhost:2283"
+web_url = ""              # address your browser uses, if different (e.g. https://pc.tailnet.ts.net)
+api_key_env = "IMMICH_API_KEY"
+
+[immich.path_map]
+# local folder = the same folder as Immich sees it inside its container
+# "D:/media"         = "/data/library/amit"
+# "D:/media/exports" = "/external/exports"

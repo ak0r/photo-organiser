@@ -1,12 +1,19 @@
 # photo-organiser
 
-A Claude Code plugin for sorting out a folder of photos and videos. Point it at
-a phone backup, an SD card dump or an old archive, and type `/photos`.
+A Claude Code plugin for culling and sorting photos. Point it at a phone
+backup, an SD card dump, an old archive or a folder inside your
+[Immich](https://immich.app) library, and type `/photos`.
 
-It works out where your trips were, from GPS and from the time zone your phone
-or camera recorded. It finds exact copies, resized copies, burst sequences and
-blurry shots. Then it shows you a plan for filing everything into a year and
-event layout, and moves files only after you say yes.
+Each run gives you a review page in your browser, with every photo marked Keep,
+Maybe or Set aside and a one-line reason. Similar shots and bursts are grouped,
+and the best frame of each group is the Keep. Blur is judged by the sharpest
+part of the picture, so a portrait with a soft background still counts as
+sharp. You change whatever you disagree with, export your decisions, and Claude
+applies them.
+
+For plain folders it can also work out where your trips were, from GPS and the
+time zone your camera recorded, and file everything into a year and event
+layout:
 
 ```
 2026/
@@ -17,87 +24,104 @@ event layout, and moves files only after you say yes.
 
 ## What it won't do
 
-- It never deletes anything. Duplicates go to `_to_delete/` and doubtful shots
-  to `_review/`; you empty those yourself.
-- It never moves a file without showing you first. Every change is a plan you
-  can read before it runs, and `undo` puts the last run back.
-- It never makes up a place. If a trip has no location data, Claude asks you
-  what it was.
-- It doesn't send your photos anywhere. Scanning runs on your machine, and
-  Claude only sees the summary: counts, dates and folder names.
+- Delete anything. Rejects get a low rating, a tag, or a move to `_review/`,
+  and you delete them yourself.
+- Change anything without showing you first. Every move is a plan you read
+  before it runs, and `undo` puts the last run back.
+- Create albums, unless you ask for one by name.
+- Move files inside an Immich library. There it only reads, and writes ratings
+  or tags after you approve.
+- Make up a place. If a trip has no location data, Claude asks you what it was.
+- Send your photos anywhere. Scanning and the review page stay on your machine,
+  and Claude sees counts, dates and folder names. If you ask for the optional
+  visual pass, Claude looks at contact sheets of thumbnails.
 
 ## Install
 
 You need [Claude Code](https://claude.com/claude-code) and
 [uv](https://docs.astral.sh/uv/). [ExifTool](https://exiftool.org) is optional
-but strongly recommended: without it, dates and places for videos, HEIC and RAW
-files are patchy.
+but recommended: without it, dates and places for videos, HEIC and RAW files
+are patchy.
 
 ```
 /plugin marketplace add ak0r/photo-organiser
 /plugin install photo-organiser@photo-organiser
 ```
 
-On first use, Claude asks where home is and writes a small config file (see
-[`config.example.toml`](config.example.toml)). Days away from home are what
-become trips.
+On first use Claude asks where home is and writes a small config file (see
+[`config.example.toml`](config.example.toml)).
 
 ## Use
 
 ```
+/photos D:\media\inbox\sd-card
 /photos ~/Pictures/phone-backup
-/photos D:\media\inbox\sd-card     (file into D:\media, leave the card as it is)
 ```
 
-Claude walks through it with you: scan, clean up, confirm trips, file. You can
-also run the script yourself:
+Claude asks whether the folder is part of an Immich library, then walks you
+through it. You can also run the script yourself:
 
 ```bash
-uv run scripts/photos.py scan   ~/Pictures/phone-backup --backend folder
-uv run scripts/photos.py events ~/Pictures/phone-backup
-uv run scripts/photos.py events ~/Pictures/phone-backup confirm 2026-04-06_2026-04-16 --name 2026-04-japan
-uv run scripts/photos.py clean  ~/Pictures/phone-backup --plan exact
-uv run scripts/photos.py plan   ~/Pictures/phone-backup
-uv run scripts/photos.py show   ~/Pictures/phone-backup
-uv run scripts/photos.py apply  ~/Pictures/phone-backup --yes
-uv run scripts/photos.py undo   ~/Pictures/phone-backup --yes
+uv run scripts/photos.py scan   <folder> --backend folder   # or --backend immich
+uv run scripts/photos.py clean  <folder>
+uv run scripts/photos.py review <folder> build              # prints the page path
+uv run scripts/photos.py review <folder> import review-<run>.json
+uv run scripts/photos.py review <folder> apply --ratings --tags --yes   # Immich
+uv run scripts/photos.py review <folder> apply --xmp --yes              # folder
+uv run scripts/photos.py events <folder>
+uv run scripts/photos.py plan   <folder> && uv run scripts/photos.py show <folder>
+uv run scripts/photos.py apply  <folder> --yes
+uv run scripts/photos.py undo   <folder> --yes
 ```
+
+## Immich
+
+Folders in an Immich library are read from disk (read-only) and matched to
+Immich assets by path. The review page then links each photo to its Immich
+page, and decisions can go back as ratings (Keep 4, Maybe 3, Set aside 1 by
+default) or tags (`cull/keep`, `cull/maybe`, `cull/set-aside`). Immich's own
+duplicate groups are used alongside the plugin's checks.
+
+It needs an API key in `IMMICH_API_KEY`, and a path map in the config saying
+which local folder is which path inside Immich:
+
+```toml
+[immich.path_map]
+"D:/media" = "/data/library/amit"
+```
+
+The key only needs to read assets and write ratings and tags. Leave delete
+permissions off.
 
 ## How trips are found
 
-Each photo votes. GPS farther from home than `radius_km` says "away"; so does
-a recorded UTC offset that differs from home's. A day is away when away votes
-win, and a run of away days is a trip (one quiet day in the middle doesn't
+Each photo votes. GPS farther from home than `radius_km` says "away", and so
+does a recorded UTC offset that differs from home's. A day is away when away
+votes win, and a run of away days is a trip (one quiet day in the middle doesn't
 split it). Place names come from an offline GeoNames lookup.
 
-Two cases it can't see: a trip inside your home time zone with location turned
-off, and two neighbouring countries on the same clock when GPS is missing. Add
-those yourself with `events add`.
+It can't see a trip inside your home time zone with location turned off, or
+tell two neighbouring countries on the same clock apart when GPS is missing.
+Add those yourself with `events add`.
 
-## Immich and Lightroom
+## Lightroom and other catalogues
 
-When you run `/photos`, Claude asks whether the folder is part of an
-[Immich](https://immich.app) library. If it is, the folder backend stays out:
-moving files behind Immich's back breaks its database. An Immich backend that
-files photos through albums and Immich's own storage template is planned.
-
-The same goes for any app that catalogues files by path (Lightroom, digiKam):
-file photos before you import them there.
-
-## Layout
-
-The default is `{yyyy}/{folder}/originals/{source}/{filename}`, where `{folder}`
-is the event name or the month, and `{source}` is `phone` or `camera` (from the
-EXIF make). Change `[layout]` in your config to use your own.
+Apps that track files by path (Lightroom, digiKam) lose track of files that
+move, so file photos before you import them there. The `--xmp` option writes
+`photo.jpg.xmp` rating sidecars, which Immich reads; Lightroom only reads
+sidecars for RAW files.
 
 ## Testing
 
 `tests/make_sample.py` builds a folder of synthetic photos with real EXIF: a
 home month, a Japan trip with a RAW pair, a burst and a video, a Goa trip, an
 exact copy, a resized copy, a blurry shot and an undated file.
+`tests/fake_immich.py` serves a small stand-in for the Immich v4 API over that
+folder, so the Immich mode can be tested without a server.
 
 ```bash
 python tests/make_sample.py /tmp/sample
+python tests/fake_immich.py /tmp/sample /data/library/amit/sample 2299
 ```
 
 ## Licence

@@ -1,7 +1,7 @@
 {
   "name": "photo-organiser",
-  "version": "0.1.0",
-  "description": "Organise a photo folder with Claude: find trips from GPS and time zones, file photos into a year/event layout, and clean up duplicates, bursts and blurry shots. Plans first, never deletes, can undo.",
+  "version": "0.2.0",
+  "description": "Organise and cull photo folders with Claude, plain or inside Immich: a Keep / Maybe / Set aside review page per run (duplicates, similar shots, bursts, blur, exposure), trips from GPS and time zones, and filing into a year/event layout. Plans first, never deletes.",
   "author": {
     "name": "Amit K",
     "url": "https://github.com/ak0r"

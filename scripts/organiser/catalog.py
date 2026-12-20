@@ -146,6 +146,10 @@ def scan(root: Path, cfg: dict, progress=None) -> dict:
     return catalog
 
 
+def save(root: Path, catalog: dict) -> None:
+    (state_dir(root) / "catalog.json").write_text(json.dumps(catalog, indent=1), encoding="utf-8")
+
+
 def load(root: Path) -> dict | None:
     p = state_dir(root) / "catalog.json"
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None

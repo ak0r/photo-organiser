@@ -169,8 +169,9 @@ def _heif_ready() -> bool:
 _HEIF = None
 
 
-def open_image(path: Path):
-    """Pillow image or None. HEIC needs pillow-heif; RAW is not opened."""
+def open_image(path: Path, draft: int | None = None):
+    """Pillow image or None. HEIC needs pillow-heif; RAW is not opened.
+    draft: for JPEG, decode at reduced scale (fast) but at least this many pixels."""
     global _HEIF
     ext = path.suffix.lower()
     if ext in RAW_EXT:
@@ -183,8 +184,11 @@ def open_image(path: Path):
     try:
         from PIL import Image
         img = Image.open(path)
+        if draft and img.format == "JPEG":
+            img.draft("RGB", (draft, draft))
         img.load()
-        return img
+        from PIL import ImageOps
+        return ImageOps.exif_transpose(img) if draft else img
     except Exception:
         return None
 
