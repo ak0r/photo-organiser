@@ -1,0 +1,14 @@
+{
+  "name": "photo-organiser",
+  "owner": {
+    "name": "Amit K",
+    "url": "https://github.com/ak0r"
+  },
+  "plugins": [
+    {
+      "name": "photo-organiser",
+      "source": "./",
+      "description": "Find trips, file photos into a year/event layout, and clean up duplicates, bursts and blurry shots."
+    }
+  ]
+}

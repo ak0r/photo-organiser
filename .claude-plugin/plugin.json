@@ -1,0 +1,20 @@
+{
+  "name": "photo-organiser",
+  "version": "0.1.0",
+  "description": "Organise a photo folder with Claude: find trips from GPS and time zones, file photos into a year/event layout, and clean up duplicates, bursts and blurry shots. Plans first, never deletes, can undo.",
+  "author": {
+    "name": "Amit K",
+    "url": "https://github.com/ak0r"
+  },
+  "homepage": "https://github.com/ak0r/photo-organiser",
+  "repository": "https://github.com/ak0r/photo-organiser",
+  "license": "MIT",
+  "keywords": [
+    "photos",
+    "organise",
+    "exif",
+    "duplicates",
+    "immich",
+    "lightroom"
+  ]
+}

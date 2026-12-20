@@ -1,0 +1,41 @@
+# photo-organiser settings. Copy to:
+#   Linux / WSL / macOS: ~/.config/photo-organiser/config.toml
+#   Windows:             %APPDATA%\photo-organiser\config.toml
+# Anything you leave out keeps its default.
+
+[home]
+# Days away from here become trip candidates.
+name = "Pune"
+latitude = 18.5204
+longitude = 73.8567
+radius_km = 60
+# Used when a photo has no time zone of its own.
+utc_offset = "+05:30"
+# Optional; otherwise looked up from the coordinates.
+country_code = "IN"
+
+[layout]
+# Where a file goes, relative to the folder (or --target).
+# {folder} is the event name (2026-04-japan) or the month folder (2026-04).
+# {source} is "phone" or "camera", from the EXIF make.
+pattern = "{yyyy}/{folder}/originals/{source}/{filename}"
+month_folder = "{yyyy}-{mm}"
+event_name_regex = '^\d{4}-\d{2}-[a-z0-9]+(-[a-z0-9]+)*$'
+# Never scanned, never moved.
+skip_dirs = ["_to_delete", "_review", "exports", "archive", "@eaDir", "#recycle"]
+
+[sources]
+# Add your own makes if one is filed under the wrong source.
+# phone_makes = ["samsung", "google", "apple"]
+# camera_makes = ["canon", "nikon", "sony", "fujifilm"]
+default = "phone"
+
+[events]
+max_gap_days = 1
+min_items = 10
+
+[clean]
+near_duplicate_distance = 4
+burst_gap_seconds = 1.5
+burst_min = 3
+blur_threshold = 40.0
